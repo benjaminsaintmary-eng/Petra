@@ -6,10 +6,11 @@ type Child={id:string;name:string;birth:string};
 type Entry={id:string;childId:string;type:string;details:string;at:string};
 type Reminder={id:string;childId:string;title:string;at:string;type:string;done?:boolean};
 type Need={id:string;text:string;done:boolean};
-type Data={children:Child[];entries:Entry[];reminders:Reminder[];active:string};
+type GrowthMeasurement={id:string;childId:string;date:string;weight?:number;height?:number;note:string};
+type Data={children:Child[];entries:Entry[];reminders:Reminder[];growth:GrowthMeasurement[];active:string};
 type Draft={id?:string;mode:'entry'|'reminder';type:string;details:string;at:string};
-type View='home'|'journal'|'schedule'|'needs'|'settings';
-const initial:Data={children:[],entries:[],reminders:[],active:''};
+type View='home'|'journal'|'schedule'|'needs'|'settings'|'growth';
+const initial:Data={children:[],entries:[],reminders:[],growth:[],active:''};
 const uid=()=>globalThis.crypto?.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now().toString(36);
 const types=[
  {name:'رضاعة',label:'الرضاعة',icon:Milk,color:'teal',placeholder:'نوع الرضاعة والكمية أو المدة'},
@@ -18,7 +19,7 @@ const types=[
  {name:'دواء',label:'الأدوية',icon:Pill,color:'rose',placeholder:'اسم الدواء والجرعة كما وصفها الطبيب'},
  {name:'حفاضة',label:'الحفاضات',icon:Droplets,color:'blue',placeholder:'مبللة، براز، أو ملاحظات'},
  {name:'تطعيم',label:'التطعيمات',icon:Syringe,color:'teal',placeholder:'اسم التطعيم وملاحظات'},
- {name:'نمو',label:'النمو',icon:ChartNoAxesColumnIncreasing,color:'purple',placeholder:'الوزن، الطول، أو القياسات'},
+ {name:'نمو',label:'الوزن والطول',icon:ChartNoAxesColumnIncreasing,color:'purple',placeholder:'الوزن، الطول، أو القياسات'},
  {name:'ملاحظة',label:'الملاحظات',icon:StickyNote,color:'orange',placeholder:'اكتب ملاحظتك'}
 ];
 const info=(name:string)=>types.find(t=>t.name===name)||types[7];
@@ -29,22 +30,54 @@ const readable=(s:string)=>new Date(s).toLocaleString('ar-EG',{dateStyle:'medium
 const timeOnly=(s:string)=>new Date(s).toLocaleTimeString('ar-EG',{hour:'numeric',minute:'2-digit'});
 function ageText(birth:string){if(!birth)return 'أضف تاريخ الميلاد من الإعدادات';const b=new Date(birth+'T00:00:00'),n=new Date();if(!Number.isFinite(b.valueOf())||b>n)return 'تاريخ الميلاد غير محدد';let m=(n.getFullYear()-b.getFullYear())*12+n.getMonth()-b.getMonth();if(n.getDate()<b.getDate())m--;return m===0?'أقل من شهر':m+' شهر';}
 function ActivityIcon({type}:{type:string}){const t=info(type),Icon=t.icon;return <span className={'activity-icon '+t.color}><Icon size={21} strokeWidth={1.9}/></span>}
+
+const measurementDate=(s:string)=>new Date(s+'T12:00:00').toLocaleDateString('ar-EG',{day:'numeric',month:'short',year:'numeric'});
+const formatMeasurement=(n:number)=>new Intl.NumberFormat('ar-EG',{maximumFractionDigits:2}).format(n);
+function GrowthChart({records,metric}:{records:GrowthMeasurement[];metric:'weight'|'height'}){
+ const points=records.filter(r=>typeof r[metric]==='number'&&Number.isFinite(r[metric])).slice().sort((a,b)=>a.date.localeCompare(b.date)).map(r=>({date:r.date,value:r[metric] as number}));
+ const title=metric==='weight'?'الوزن':'الطول',unit=metric==='weight'?'كجم':'سم',color=metric==='weight'?'#167d71':'#8265ae';
+ if(!points.length)return <section className="growth-chart"><h3>{title} ({unit})</h3><div className="empty">أضف أول قياس لعرض المتابعة.</div></section>;
+ const min=Math.min(...points.map(p=>p.value)),max=Math.max(...points.map(p=>p.value)),pad=Math.max((max-min)*0.2,metric==='weight'?0.1:0.5);
+ const low=Math.max(0,min-pad),high=max+pad;
+ const times=points.map(p=>new Date(p.date+'T12:00:00').getTime()),first=times[0],last=times[times.length-1];
+ const px=(i:number)=>last===first?175:48+(times[i]-first)/(last-first)*274;
+ const py=(v:number)=>126-(v-low)/(high-low)*98;
+ const positions=points.map((p,i)=>px(i)+','+py(p.value)).join(' ');
+ return <section className="growth-chart"><div className="section-heading"><h3>{title} ({unit})</h3><span className="growth-current" style={{color}}>{formatMeasurement(points[points.length-1].value)} {unit}</span></div>
+ <svg className="growth-svg" viewBox="0 0 344 156" role="img" aria-label={'رسم تغير '+title+' حسب القياسات المسجلة'} dir="ltr">
+ {[low,(low+high)/2,high].map((v,i)=><g key={i}><line x1="48" x2="322" y1={py(v)} y2={py(v)} stroke="#e5eded" strokeDasharray="4 4"/><text x="4" y={py(v)+4} fontSize="10" fill="#627a7d">{Number(v.toFixed(2))}</text></g>)}
+ {points.length>1&&<polyline points={positions} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/>}
+ {points.map((p,i)=><circle key={i} cx={px(i)} cy={py(p.value)} r="4" fill={color} stroke="white" strokeWidth="1.5"><title>{measurementDate(p.date)}: {formatMeasurement(p.value)} {unit}</title></circle>)}
+ </svg><div className="growth-chart-dates"><span>{measurementDate(points[0].date)}</span>{points.length>1&&<span>{measurementDate(points[points.length-1].date)}</span>}</div><small>{points.length===1?'أضف قياسًا آخر لتظهر مقارنة التغير.':'الرسم يعرض القياسات الفعلية فقط.'}</small></section>
+}
+
 export default function Home(){
  const [data,setData]=useState<Data>(initial),[shopping,setShopping]=useState<Need[]>([]),[ready,setReady]=useState(false),[view,setView]=useState<View>('home');
+ const [growthWeight,setGrowthWeight]=useState(''),[growthHeight,setGrowthHeight]=useState(''),[growthDate,setGrowthDate]=useState(''),[growthNote,setGrowthNote]=useState(''),[growthEdit,setGrowthEdit]=useState<string|null>(null);
  const [draft,setDraft]=useState<Draft|null>(null),[day,setDay]=useState(''),[filter,setFilter]=useState('الكل'),[need,setNeed]=useState(''),[editingNeed,setEditingNeed]=useState<string|null>(null),[birth,setBirth]=useState(''),[notice,setNotice]=useState(''),[storageError,setStorageError]=useState(false);
  useEffect(()=>{let old:Data=initial;let items:Need[]=[];try{const raw=localStorage.getItem('petra-v1');if(raw){const x=JSON.parse(raw);old={...initial,...x};}const s=localStorage.getItem('petra-shopping');if(s)items=JSON.parse(s);}catch{setStorageError(true);return;}
  const found=old.children.find(c=>['بترا','بيترا','petra'].includes(c.name.trim().toLowerCase()))||old.children.find(c=>c.id==='petra-personal');
  const child=found||{id:'petra-personal',name:'بترا',birth:''};
- setData({...old,children:found?old.children:[...old.children,child],active:child.id});setBirth(child.birth);setShopping(items);setDay(dateKey(new Date()));setReady(true);},[]);
+ setData({...old,children:found?old.children:[...old.children,child],active:child.id});setBirth(child.birth);setShopping(items);setDay(dateKey(new Date()));setGrowthDate(dateKey(new Date()));setReady(true);},[]);
  useEffect(()=>{if(!ready)return;try{localStorage.setItem('petra-v1',JSON.stringify(data));localStorage.setItem('petra-shopping',JSON.stringify(shopping));setStorageError(false);}catch{setStorageError(true)}},[data,shopping,ready]);
  const child=data.children.find(c=>c.id===data.active);
  const entries=data.entries.filter(e=>e.childId===child?.id).sort((a,b)=>b.at.localeCompare(a.at));
  const reminders=data.reminders.filter(e=>e.childId===child?.id).sort((a,b)=>a.at.localeCompare(b.at));
+ const growth=(data.growth||[]).filter(m=>m.childId===child?.id).slice().reverse().sort((a,b)=>b.date.localeCompare(a.date));
+ const latestWeight=growth.find(m=>typeof m.weight==='number');
+ const latestHeight=growth.find(m=>typeof m.height==='number');
+ const oldGrowth=entries.filter(e=>e.type==='نمو');
  const todays=entries.filter(e=>dateKey(new Date(e.at))===day);
  const today=ready?dateKey(new Date()):'';
  const pending=reminders.filter(r=>!r.done);
  const filtered=entries.filter(e=>dateKey(new Date(e.at))===day&&(filter==='الكل'||e.type===filter));
  const show=(v:View)=>{setView(v);setDraft(null);setNotice('');setFilter('الكل');};
+ const clearGrowth=()=>{setGrowthEdit(null);setGrowthWeight('');setGrowthHeight('');setGrowthDate(dateKey(new Date()));setGrowthNote('')};
+ const validMeasurement=(s:string)=>s.trim()===''||(Number.isFinite(Number(s))&&Number(s)>0);
+ const canSaveGrowth=!!growthDate&&growthDate<=today&&(growthWeight.trim()!==''||growthHeight.trim()!=='')&&validMeasurement(growthWeight)&&validMeasurement(growthHeight);
+ const saveGrowth=()=>{if(!child||!canSaveGrowth)return;const m:GrowthMeasurement={id:growthEdit||uid(),childId:child.id,date:growthDate,weight:growthWeight.trim()?Number(growthWeight):undefined,height:growthHeight.trim()?Number(growthHeight):undefined,note:growthNote.trim()};setData(d=>({...d,growth:growthEdit?(d.growth||[]).map(x=>x.id===growthEdit?m:x):[...(d.growth||[]),m]}));clearGrowth();setNotice('تم حفظ القياس')};
+ const editGrowth=(m:GrowthMeasurement)=>{setGrowthEdit(m.id);setGrowthWeight(m.weight===undefined?'':String(m.weight));setGrowthHeight(m.height===undefined?'':String(m.height));setGrowthDate(m.date);setGrowthNote(m.note||'');setNotice('');document.getElementById('growth-form')?.scrollIntoView({behavior:'smooth',block:'start'})};
+ const removeGrowth=(m:GrowthMeasurement)=>{if(window.confirm('حذف هذا القياس؟')){setData(d=>({...d,growth:(d.growth||[]).filter(x=>x.id!==m.id)}));if(growthEdit===m.id)clearGrowth()}};
  const open=(type:string,mode:Draft['mode']='entry')=>{const d=new Date();if(mode==='reminder')d.setHours(d.getHours()+1);setDraft({mode,type,details:'',at:local(d)});setNotice('')};
  const editEntry=(e:Entry)=>{setDraft({id:e.id,mode:'entry',type:e.type,details:e.details,at:local(new Date(e.at))});setNotice('')};
  const editReminder=(e:Reminder)=>{setDraft({id:e.id,mode:'reminder',type:e.type,details:e.title,at:local(new Date(e.at))});setNotice('')};
@@ -69,12 +102,30 @@ export default function Home(){
  {view==='home'&&<>
  <section className="hero"><div><span className="hero-kicker">يوميات طفلك</span><h1>يوميات بترا <Heart size={23} fill="currentColor"/></h1><p>{ageText(child?.birth||'')}</p><button className="hero-link" onClick={()=>show('settings')}>تعديل بيانات بترا <ChevronLeft size={16}/></button></div><div className="hero-art petra-portrait"><img src="/petra.webp" alt="صورة بترا" width="1152" height="1536"/><span className="heart-spark" aria-hidden="true"><Heart size={19} fill="currentColor"/></span></div></section>
  <div className="section-heading"><h2>تسجيل سريع</h2><small>اختار النشاط</small></div>
- <div className="quick-grid">{types.map(t=><button key={t.name} className="quick-card" onClick={()=>open(t.name)}><span className={'activity-icon '+t.color}><t.icon size={23} strokeWidth={1.8}/></span><strong>{t.label}</strong><span className="quick-add"><Plus size={15}/></span></button>)}</div>
+ <div className="quick-grid">{types.map(t=><button key={t.name} className="quick-card" onClick={()=>t.name==='نمو'?show('growth'):open(t.name)}><span className={'activity-icon '+t.color}><t.icon size={23} strokeWidth={1.8}/></span><strong>{t.label}</strong><span className="quick-add"><Plus size={15}/></span></button>)}</div>
+ <section className="panel growth-preview"><div className="section-heading"><h2><ChartNoAxesColumnIncreasing size={20}/> نمو بترا</h2><button className="text-button" onClick={()=>show('growth')}>متابعة النمو <ChevronLeft size={17}/></button></div><div className="growth-metrics"><div><small>آخر وزن</small><strong>{latestWeight?formatMeasurement(latestWeight.weight as number)+' كجم':'—'}</strong><small>{latestWeight?measurementDate(latestWeight.date):'لم يُسجل بعد'}</small></div><div><small>آخر طول</small><strong>{latestHeight?formatMeasurement(latestHeight.height as number)+' سم':'—'}</strong><small>{latestHeight?measurementDate(latestHeight.date):'لم يُسجل بعد'}</small></div></div></section>
  <div className="section-heading"><h2>ملخص اليوم</h2><span className="date-label">{new Date().toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long'})}</span></div>
  <section className="summary-grid">{types.slice(0,4).map(t=><button className="stat-card" key={t.name} onClick={()=>{show('journal');setDay(today);setFilter(t.name)}}><t.icon size={18}/><strong>{entries.filter(e=>e.type===t.name&&dateKey(new Date(e.at))===today).length}</strong><small>{t.label}</small></button>)}</section>
  <section className="panel"><div className="section-heading"><h2><Bell size={20}/> المواعيد</h2><button className="text-button" onClick={()=>open('وجبة','reminder')}>إضافة موعد <Plus size={17}/></button></div>{pending.length?pending.slice(0,3).map(listReminder):<div className="empty">مفيش مواعيد معلّقة. أضف موعد حسب روتين بترا.</div>}<button className="text-button more" onClick={()=>show('schedule')}>عرض المواعيد <ChevronLeft size={17}/></button></section>
  <section className="panel"><div className="section-heading"><h2>آخر التسجيلات</h2><button className="text-button" onClick={()=>{show('journal');setDay(today)}}>السجل <ChevronLeft size={16}/></button></div>{entries.length?entries.slice(0,4).map(listEntry):<div className="empty"><ClipboardList size={28}/>لسه مفيش تسجيلات. ابدأ بأول نشاط.</div>}</section>
  </>}
+
+ {view==='growth'&&<>
+ <div className="page-heading"><div><h1>نمو بترا</h1><p>متابعة الوزن والطول وتغيّرهما مع الوقت.</p></div><button className="secondary" onClick={()=>show('home')}><ChevronRight size={18}/> اليوم</button></div>
+ <div className="growth-metrics growth-top"><div><small>آخر وزن</small><strong>{latestWeight?formatMeasurement(latestWeight.weight as number)+' كجم':'—'}</strong><small>{latestWeight?measurementDate(latestWeight.date):'لا توجد قياسات'}</small></div><div><small>آخر طول</small><strong>{latestHeight?formatMeasurement(latestHeight.height as number)+' سم':'—'}</strong><small>{latestHeight?measurementDate(latestHeight.date):'لا توجد قياسات'}</small></div></div>
+ <section className="panel" id="growth-form"><div className="section-heading"><h2>{growthEdit?'تعديل القياس':'إضافة قياس جديد'}</h2>{growthEdit&&<button className="text-button" onClick={clearGrowth}><X size={17}/> إلغاء التعديل</button>}</div>
+ <form className="settings-form" onSubmit={e=>{e.preventDefault();saveGrowth()}}>
+ <div className="growth-inputs"><label>الوزن بالكيلو (كجم)<input min="0.01" step="any" type="number" inputMode="decimal" placeholder="مثال: 8.2" value={growthWeight} onChange={e=>setGrowthWeight(e.target.value)}/></label><label>الطول بالسنتيمتر (سم)<input min="0.01" step="any" type="number" inputMode="decimal" placeholder="مثال: 70" value={growthHeight} onChange={e=>setGrowthHeight(e.target.value)}/></label></div>
+ <label>تاريخ القياس<input type="date" max={today} value={growthDate} required onChange={e=>setGrowthDate(e.target.value)}/></label>
+ <label>ملاحظات (اختياري)<textarea rows={2} value={growthNote} onChange={e=>setGrowthNote(e.target.value)} placeholder="مثال: قياس في عيادة الطبيب"/></label>
+ <button className="primary wide" disabled={!canSaveGrowth}>{growthEdit?'حفظ التعديل':'حفظ القياس'} <Check size={19}/></button><small>يمكنك تسجيل الوزن أو الطول أو الاثنين معًا.</small>
+ </form></section>
+ <section className="panel"><h2>تطور القياسات</h2><div className="growth-charts"><GrowthChart records={growth} metric="weight"/><GrowthChart records={growth} metric="height"/></div></section>
+ <section className="panel"><h2>سجل القياسات ({growth.length})</h2>{growth.length?growth.map(m=><div className="record" key={m.id}><ActivityIcon type="نمو"/><div className="record-body"><strong>{measurementDate(m.date)}</strong><div className="record-measurements">{m.weight!==undefined&&<span>{formatMeasurement(m.weight)} كجم</span>}{m.height!==undefined&&<span>{formatMeasurement(m.height)} سم</span>}</div>{m.note&&<p>{m.note}</p>}</div><button className="icon-btn" aria-label="تعديل القياس" onClick={()=>editGrowth(m)}><PenLine size={17}/></button><button className="icon-btn danger" aria-label="حذف القياس" onClick={()=>removeGrowth(m)}><Trash2 size={17}/></button></div>):<div className="empty">لسه مفيش قياسات مسجلة.</div>}</section>
+ {oldGrowth.length>0&&<section className="panel"><h2>ملاحظات النمو السابقة</h2>{oldGrowth.map(listEntry)}</section>}
+ <p className="warning">المتابعة تعرض القياسات التي دخلتها فقط، ولا تقيّم إذا كان النمو طبيعيًا أو غير طبيعي. تقييم النمو يحتاج طبيب الأطفال.</p>
+ </>}
+
  {view==='journal'&&<><div className="page-heading"><div><h1>سجل بترا</h1><p>كل الأنشطة المسجلة بالتاريخ والوقت.</p></div><button className="primary" onClick={()=>open('رضاعة')}><Plus size={19}/> تسجيل</button></div><div className="panel date-switch"><button className="icon-btn" aria-label="اليوم السابق" onClick={()=>moveDay(-1)}><ChevronRight size={22}/></button><input aria-label="تاريخ السجل" type="date" value={day} onChange={e=>setDay(e.target.value||today)}/><button className="icon-btn" aria-label="اليوم التالي" onClick={()=>moveDay(1)}><ChevronLeft size={22}/></button><button className="text-button" onClick={()=>setDay(today)}>اليوم</button></div><div className="filters">{['الكل',...types.map(t=>t.name)].map(t=><button key={t} className={filter===t?'selected':''} onClick={()=>setFilter(t)}>{t}</button>)}</div><section className="panel">{filtered.length?filtered.map(listEntry):<div className="empty"><ClipboardList size={30}/>لا توجد تسجيلات في هذا اليوم.</div>}</section></>}
  {view==='schedule'&&<><div className="page-heading"><div><h1>مواعيد بترا</h1><p>رتب مواعيد الرضاعة والوجبات والأدوية.</p></div><button className="primary" onClick={()=>open('وجبة','reminder')}><Plus size={19}/> موعد</button></div><div className="schedule-overview"><div><span>مواعيد معلّقة</span><strong>{pending.length}</strong></div><div><span>تم الإنجاز</span><strong>{reminders.length-pending.length}</strong></div></div><section className="panel"><h2>المواعيد المعلّقة</h2>{pending.length?pending.map(listReminder):<div className="empty">لا توجد مواعيد معلّقة.</div>}</section>{reminders.some(r=>r.done)&&<section className="panel"><h2>تم الإنجاز</h2>{reminders.filter(r=>r.done).map(listReminder)}</section>}<p className="warning"><Bell size={16}/> المواعيد تظهر داخل الموقع فقط، ولا تُرسل إشعارات عند إغلاقه. لا تعتمد عليها وحدها لتذكّر الأدوية.</p></>}
  {view==='needs'&&<><div className="page-heading"><div><h1>احتياجات بترا</h1><p>قائمة المشتريات والمستلزمات.</p></div></div><section className="panel"><form className="need-form" onSubmit={e=>{e.preventDefault();saveNeed()}}><input aria-label="اسم الاحتياج" value={need} onChange={e=>setNeed(e.target.value)} placeholder="مثال: حفاضات أو مناديل"/><button className="primary" disabled={!need.trim()}>{editingNeed?'حفظ':'إضافة'} <Plus size={17}/></button>{editingNeed&&<button type="button" className="icon-btn" aria-label="إلغاء التعديل" onClick={()=>{setEditingNeed(null);setNeed('')}}><X size={21}/></button>}</form><div className="progress"><span>تم شراء {shopping.filter(s=>s.done).length} من {shopping.length}</span><div><i style={{width:(shopping.length?shopping.filter(s=>s.done).length/shopping.length*100:0)+'%'}}/></div></div>{shopping.length?shopping.map(s=><div className="record" key={s.id}><label className="need-check"><input type="checkbox" checked={s.done} onChange={e=>setShopping(a=>a.map(x=>x.id===s.id?{...x,done:e.target.checked}:x))}/><span className={s.done?'crossed':''}>{s.text}</span></label><button className="icon-btn" aria-label="تعديل الاحتياج" onClick={()=>{setEditingNeed(s.id);setNeed(s.text)}}><PenLine size={17}/></button><button className="icon-btn danger" aria-label="حذف الاحتياج" onClick={()=>{if(window.confirm('حذف الاحتياج؟'))setShopping(a=>a.filter(x=>x.id!==s.id))}}><Trash2 size={17}/></button></div>):<div className="empty"><ShoppingBag size={29}/>القائمة فاضية. أضف أول احتياج.</div>}</section></>}
