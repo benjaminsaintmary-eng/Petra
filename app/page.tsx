@@ -34,7 +34,7 @@ function ActivityIcon({type}:{type:string}){const t=info(type),Icon=t.icon;retur
 const measurementDate=(s:string)=>new Date(s+'T12:00:00').toLocaleDateString('ar-EG',{day:'numeric',month:'short',year:'numeric'});
 const formatMeasurement=(n:number)=>new Intl.NumberFormat('ar-EG',{maximumFractionDigits:2}).format(n);
 function GrowthChart({records,metric}:{records:GrowthMeasurement[];metric:'weight'|'height'}){
- const points=records.filter(r=>typeof r[metric]==='number'&&Number.isFinite(r[metric])).slice().sort((a,b)=>a.date.localeCompare(b.date)).map(r=>({date:r.date,value:r[metric] as number}));
+ const points=records.filter(r=>typeof r[metric]==='number'&&Number.isFinite(Number(r[metric]))).slice().sort((a,b)=>a.date.localeCompare(b.date)).map(r=>({date:r.date,value:r[metric] as number}));
  const title=metric==='weight'?'الوزن':'الطول',unit=metric==='weight'?'كجم':'سم',color=metric==='weight'?'#167d71':'#8265ae';
  if(!points.length)return <section className="growth-chart"><h3>{title} ({unit})</h3><div className="empty">أضف أول قياس لعرض المتابعة.</div></section>;
  const min=Math.min(...points.map(p=>p.value)),max=Math.max(...points.map(p=>p.value)),pad=Math.max((max-min)*0.2,metric==='weight'?0.1:0.5);
@@ -44,7 +44,7 @@ function GrowthChart({records,metric}:{records:GrowthMeasurement[];metric:'weigh
  const py=(v:number)=>126-(v-low)/(high-low)*98;
  const positions=points.map((p,i)=>px(i)+','+py(p.value)).join(' ');
  return <section className="growth-chart"><div className="section-heading"><h3>{title} ({unit})</h3><span className="growth-current" style={{color}}>{formatMeasurement(points[points.length-1].value)} {unit}</span></div>
- <svg className="growth-svg" viewBox="0 0 344 156" role="img" aria-label={'رسم تغير '+title+' حسب القياسات المسجلة'} dir="ltr">
+ <svg className="growth-svg" viewBox="0 0 344 156" role="img" aria-label={'رسم تغير '+title+' حسب القياسات المسجلة'}>
  {[low,(low+high)/2,high].map((v,i)=><g key={i}><line x1="48" x2="322" y1={py(v)} y2={py(v)} stroke="#e5eded" strokeDasharray="4 4"/><text x="4" y={py(v)+4} fontSize="10" fill="#627a7d">{Number(v.toFixed(2))}</text></g>)}
  {points.length>1&&<polyline points={positions} fill="none" stroke={color} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round"/>}
  {points.map((p,i)=><circle key={i} cx={px(i)} cy={py(p.value)} r="4" fill={color} stroke="white" strokeWidth="1.5"><title>{measurementDate(p.date)}: {formatMeasurement(p.value)} {unit}</title></circle>)}
